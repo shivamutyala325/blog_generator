@@ -1,0 +1,5 @@
+blogs/
+venv/
+.env
+__pycache__/
+logs/
