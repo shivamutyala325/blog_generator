@@ -2,10 +2,8 @@ import streamlit as st
 import httpx
 import json
 import os
-from pathlib import Path
 
-API_BASE = "http://localhost:8000/api"
-BLOGS_DIR = Path(__file__).parent / "blogs"
+API_BASE = os.getenv("API_BASE_URL", "http://localhost:8000/api")
 
 NODES_ORDER = ["router", "research", "planner", "creator", "merger"]
 NODE_LABELS = {
@@ -23,18 +21,24 @@ st.set_page_config(
 )
 
 
-def load_blog_history() -> list[str]:
-    if not BLOGS_DIR.exists():
-        return []
-    return sorted(
-        [f.name for f in BLOGS_DIR.glob("*.md")],
-        key=lambda n: (BLOGS_DIR / n).stat().st_mtime,
-        reverse=True,
-    )
+def load_blog_history() -> list[dict]:
+    try:
+        r = httpx.get(f"{API_BASE}/blogs", timeout=5)
+        if r.status_code == 200:
+            return r.json()
+    except Exception:
+        pass
+    return []
 
 
-def read_blog(filename: str) -> str:
-    return (BLOGS_DIR / filename).read_text(encoding="utf-8")
+def fetch_blog(blog_id: int) -> dict | None:
+    try:
+        r = httpx.get(f"{API_BASE}/blogs/{blog_id}", timeout=10)
+        if r.status_code == 200:
+            return r.json()
+    except Exception:
+        pass
+    return None
 
 
 def check_backend() -> bool:
@@ -52,8 +56,8 @@ if "generated_topic" not in st.session_state:
     st.session_state.generated_topic = ""
 if "viewed_blog" not in st.session_state:
     st.session_state.viewed_blog = None
-if "viewed_filename" not in st.session_state:
-    st.session_state.viewed_filename = ""
+if "viewed_topic" not in st.session_state:
+    st.session_state.viewed_topic = ""
 
 # ── Sidebar ───────────────────────────────────────────────────────────────────
 with st.sidebar:
@@ -64,7 +68,7 @@ with st.sidebar:
         st.session_state.generated_blog = None
         st.session_state.generated_topic = ""
         st.session_state.viewed_blog = None
-        st.session_state.viewed_filename = ""
+        st.session_state.viewed_topic = ""
         st.rerun()
 
     st.subheader("Past Blogs")
@@ -72,40 +76,38 @@ with st.sidebar:
     if not history:
         st.caption("No blogs generated yet.")
     else:
-        for filename in history:
-            label = filename.replace("_", " ").replace(".md", "").title()
-            if st.button(label, key=f"hist_{filename}", use_container_width=True):
-                st.session_state.viewed_blog = read_blog(filename)
-                st.session_state.viewed_filename = filename
-                st.session_state.generated_blog = None
+        for item in history:
+            label = item["topic"].title()
+            if st.button(label, key=f"hist_{item['id']}", use_container_width=True):
+                blog = fetch_blog(item["id"])
+                if blog:
+                    st.session_state.viewed_blog = blog["content"]
+                    st.session_state.viewed_topic = blog["topic"]
+                    st.session_state.generated_blog = None
                 st.rerun()
 
 # ── Main area ─────────────────────────────────────────────────────────────────
 st.title("Blog Generator")
-st.caption("Powered by LangGraph · Mistral · Tavily")
+st.caption("Powered by LangGraph · Groq · Tavily")
 
-# If viewing a past blog
+# Viewing a past blog
 if st.session_state.viewed_blog:
-    st.subheader(
-        st.session_state.viewed_filename.replace("_", " ").replace(".md", "").title()
-    )
+    st.subheader(st.session_state.viewed_topic.title())
     st.markdown(st.session_state.viewed_blog)
+    safe_name = st.session_state.viewed_topic.replace(" ", "_").replace("/", "_").lower() + ".md"
     st.download_button(
         label="Download .md",
         data=st.session_state.viewed_blog,
-        file_name=st.session_state.viewed_filename,
+        file_name=safe_name,
         mime="text/markdown",
     )
     st.stop()
 
-# If showing freshly generated blog
+# Showing a freshly generated blog
 if st.session_state.generated_blog:
-    st.subheader(st.session_state.generated_topic)
+    st.subheader(st.session_state.generated_topic.title())
     st.markdown(st.session_state.generated_blog)
-    safe_name = (
-        st.session_state.generated_topic.replace(" ", "_").replace("/", "_").lower()
-        + ".md"
-    )
+    safe_name = st.session_state.generated_topic.replace(" ", "_").replace("/", "_").lower() + ".md"
     st.download_button(
         label="Download .md",
         data=st.session_state.generated_blog,
@@ -117,7 +119,7 @@ if st.session_state.generated_blog:
 # Generation form
 if not check_backend():
     st.error(
-        "FastAPI backend is not reachable at `localhost:8000`. "
+        "FastAPI backend is not reachable at the configured API URL. "
         "Start it with: `python server.py`"
     )
     st.stop()
@@ -153,6 +155,7 @@ with progress_container:
     for node in NODES_ORDER:
         progress_slots[node] = st.empty()
 
+
 def render_progress():
     for node in NODES_ORDER:
         s = node_states[node]
@@ -165,6 +168,7 @@ def render_progress():
         else:
             progress_slots[node].caption(f"{label}")
 
+
 render_progress()
 
 final_blog = ""
@@ -175,7 +179,6 @@ try:
     if description.strip():
         payload["description"] = description.strip()
 
-    # Mark router as running immediately
     node_states["router"]["status"] = "running"
     render_progress()
 
@@ -208,7 +211,6 @@ try:
                     node_states[node]["status"] = "done"
                     node_states[node]["detail"] = event.get("detail", "")
 
-                    # Advance running indicator to next node
                     while current_pending and current_pending != node:
                         current_pending = next(pending_iter, None)
                     current_pending = next(pending_iter, None)
@@ -226,7 +228,6 @@ if error_msg:
     st.error(f"Generation failed: {error_msg}")
     st.stop()
 
-# Mark all nodes done in case creator events repeated
 for node in NODES_ORDER:
     if node_states[node]["status"] != "done":
         node_states[node]["status"] = "done"

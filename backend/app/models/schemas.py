@@ -1,5 +1,5 @@
-from pydantic import BaseModel, Field
-from typing import List, Optional, Literal
+from pydantic import BaseModel, Field, field_validator
+from typing import List, Optional, Literal, Union
 
 class Task(BaseModel):
     id: int
@@ -18,8 +18,15 @@ class EvidenceItem(BaseModel):
     source: Optional[str] = None
 
 class RouterDecision(BaseModel):
-    needs_research: bool
+    needs_research: Union[bool, str]
     queries: List[str] = Field(default_factory=list)
+
+    @field_validator("needs_research", mode="before")
+    @classmethod
+    def coerce_bool(cls, v):
+        if isinstance(v, str):
+            return v.strip().lower() == "true"
+        return v
 
 class EvidencePack(BaseModel):
     evidence: List[EvidenceItem] = Field(default_factory=list)

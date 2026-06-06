@@ -1,15 +1,25 @@
+from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.api.routes import router
+from app.db.database import init_db
 from app.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    init_db()
+    logger.info("Database tables ready")
+    yield
+
+
 app = FastAPI(
     title="Blog Agent API",
     description="AI-powered blog generation service",
-    version="1.0.0"
+    version="1.0.0",
+    lifespan=lifespan,
 )
 
 
