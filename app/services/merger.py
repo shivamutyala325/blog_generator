@@ -1,7 +1,7 @@
 import pathlib
 from app.utils.logger import get_logger
 
-logger = get_logger(__name__)
+logger = get_logger("merger")
 
 def run_merger(state):
     logger.info("Merging sections")
@@ -10,6 +10,5 @@ def run_merger(state):
     body = "\n\n".join(state["sections"])
 
     final = f"# {title}\n\n{body}"
-
 
     return {"final": final}

@@ -1,9 +1,16 @@
-from langchain_ollama import ChatOllama
+from langchain_groq import ChatGroq
 from langchain_core.messages import SystemMessage, HumanMessage
 from app.utils.logger import get_logger
 
-logger = get_logger(__name__)
-llm = ChatOllama(model="mistral", temperature=0.7)
+import os
+from dotenv import load_dotenv
+
+load_dotenv()
+logger = get_logger("creator")
+
+model = os.getenv("MODEL")
+GROQ_API_KEY = os.getenv("GROQ_API_KEY")
+llm = ChatGroq(model=model, temperature=0.8)
 
 def run_creator(state):
     """Create a section for a specific task."""
